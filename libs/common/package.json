@@ -1,0 +1,14 @@
+{
+  "name": "@loan-microservices/common",
+  "version": "1.0.0",
+  "description": "Shared DTOs, constants, and interfaces for loan microservices",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "tsc -p ."
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
+  }
+}

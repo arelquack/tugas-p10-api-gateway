@@ -1,0 +1,14 @@
+{
+  "name": "@loan-microservices/logger",
+  "version": "1.0.0",
+  "description": "Structured logging library for loan microservices",
+  "main": "dist/logger.service.js",
+  "types": "dist/logger.service.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "clean": "rm -rf dist"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  }
+}

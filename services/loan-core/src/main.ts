@@ -1,11 +1,20 @@
-import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
+import { NestFactory } from "@nestjs/core";
+import { loadServiceConfig } from "@loan-microservices/config";
+import { StructuredLogger } from "@loan-microservices/logger";
+import { AppModule } from "./app.module";
+
+const logger = new StructuredLogger("loan-core");
 
 async function bootstrap() {
+  const config = loadServiceConfig("loan-core");
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
-  const port = process.env.PORT ? Number(process.env.PORT) : 3000;
-  await app.listen(port);
-  console.log('Loan Core running on', port);
+  await app.listen(config.port);
+  logger.info(`${config.serviceName} running on ${config.port}`);
 }
-bootstrap();
+bootstrap().catch((err) => {
+  logger.error("Loan core failed to start", {
+    error: err instanceof Error ? err.message : String(err),
+  });
+  process.exit(1);
+});

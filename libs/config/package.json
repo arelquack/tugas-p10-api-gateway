@@ -1,0 +1,17 @@
+{
+  "name": "@loan-microservices/config",
+  "version": "1.0.0",
+  "description": "Shared configuration helpers for loan microservices",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "tsc -p ."
+  },
+  "dependencies": {
+    "pg": "^8.11.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/pg": "^8.10.0",
+    "typescript": "^5.0.0"
+  }
+}

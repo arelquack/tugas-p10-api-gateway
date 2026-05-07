@@ -1,0 +1,351 @@
+{
+  "info": {
+    "_postman_id": "a3345a2a-68f3-4f23-bc94-ad48f5b5fa7b",
+    "name": "Loan Microservices",
+    "description": "Postman collection untuk Smart Lending Platform - NestJS Microservices. Menggunakan Bahasa Indonesia untuk dokumentasi.\n\nBase URL: http://localhost:3000\n\nUntuk health check individual services:\n- loan-core: http://localhost:3001/health\n- audit: http://localhost:3010/health",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "21894980"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "loan_core_url",
+      "value": "http://localhost:3001",
+      "type": "string"
+    },
+    {
+      "key": "audit_url",
+      "value": "http://localhost:3010",
+      "type": "string"
+    },
+    {
+      "key": "applicationId",
+      "value": "d9584f27-5bf1-4235-938e-bd28fc229b93",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health Checks",
+      "description": "Endpoint untuk mengecek status kesehatan semua services",
+      "item": [
+        {
+          "name": "API Gateway Health Check (Aggregated)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200\", function() {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Response has status field\", function() {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.status).to.exist;",
+                  "    pm.expect(jsonData.checks.services).to.be.an('array');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": ["{{base_url}}"],
+              "path": ["health"]
+            },
+            "description": "Health check untuk API Gateway yang mengaggregate status semua services (loan-core, kyc, credit, risk, blacklist, audit)."
+          },
+          "response": [
+            {
+              "name": "Success Response",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "http://localhost:3000/health",
+                  "host": ["localhost"],
+                  "port": "3000",
+                  "path": ["health"]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"status\": \"ok\",\n  \"service\": \"api-gateway\",\n  \"timestamp\": \"2026-05-06T12:39:06.511Z\",\n  \"checks\": {\n    \"services\": [\n      {\n        \"service\": \"loanCore\",\n        \"url\": \"http://loan-core:3000\",\n        \"status\": \"up\",\n        \"response\": {\n          \"status\": \"up\",\n          \"service\": \"loan-core\",\n          \"timestamp\": \"2026-05-06T12:39:06.510Z\",\n          \"checks\": {\n            \"kafka\": {\n              \"status\": \"up\",\n              \"details\": \"Kafka broker connected\",\n              \"timestamp\": \"2026-05-06T12:39:06.499Z\"\n            },\n            \"database\": {\n              \"status\": \"up\",\n              \"details\": \"Connected to pg_loan_core:5432/loan_core\",\n              \"timestamp\": \"2026-05-06T12:39:06.510Z\"\n            }\n          },\n          \"uptime\": 105799\n        }\n      }\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "loan-core Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{loan_core_url}}/health",
+              "host": ["{{loan_core_url}}"],
+              "path": ["health"]
+            },
+            "description": "Health check untuk loan-core service (Kafka + PostgreSQL)"
+          },
+          "response": [
+            {
+              "name": "Success Response",
+              "body": "{\n  \"status\": \"up\",\n  \"service\": \"loan-core\",\n  \"timestamp\": \"2026-05-06T12:39:50.349Z\",\n  \"checks\": {\n    \"kafka\": {\n      \"status\": \"up\",\n      \"details\": \"Kafka broker connected\",\n      \"timestamp\": \"2026-05-06T12:39:50.333Z\"\n    },\n    \"database\": {\n      \"status\": \"up\",\n      \"details\": \"Connected to pg_loan_core:5432/loan_core\",\n      \"timestamp\": \"2026-05-06T12:39:50.349Z\"\n    }\n  },\n  \"uptime\": 149635\n}"
+            }
+          ]
+        },
+        {
+          "name": "audit Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{audit_url}}/health",
+              "host": ["{{audit_url}}"],
+              "path": ["health"]
+            },
+            "description": "Health check untuk audit service (Kafka)"
+          },
+          "response": [
+            {
+              "name": "Success Response",
+              "body": "{\n  \"status\": \"up\",\n  \"service\": \"audit\",\n  \"timestamp\": \"2026-05-06T12:40:21.074Z\",\n  \"checks\": {\n    \"kafka\": {\n      \"status\": \"up\",\n      \"details\": \"Kafka broker connected\",\n      \"timestamp\": \"2026-05-06T12:40:21.074Z\"\n    }\n  },\n  \"uptime\": 181533\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Loan Applications",
+      "description": "Endpoint untuk mengajukan dan mengecek status pinjaman",
+      "item": [
+        {
+          "name": "Apply for Loan - Success (Good User)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200\", function() {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Response has applicationId\", function() {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.applicationId).to.exist;",
+                  "    pm.expect(jsonData.status).to.equal('APPROVED');",
+                  "});",
+                  "var jsonData = pm.response.json();",
+                  "pm.environment.set('applicationId', jsonData.applicationId);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"good-user\",\n  \"amount\": 1000,\n  \"product\": \"STD\",\n  \"type\": \"UNSECURED\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/loans/apply",
+              "host": ["{{base_url}}"],
+              "path": ["api", "loans", "apply"]
+            },
+            "description": "Pengajuan pinjaman untuk user yang tidak ada di blacklist. Expected: APPROVED atau REJECTED (jika credit check gagal)."
+          },
+          "response": [
+            {
+              "name": "Success Response (APPROVED)",
+              "body": "{\n  \"applicationId\": \"uuid\",\n  \"status\": \"APPROVED\",\n  \"userId\": \"good-user\",\n  \"amount\": 1000\n}"
+            },
+            {
+              "name": "Rejected Response (Credit Fail)",
+              "body": "{\n  \"applicationId\": \"d9584f27-5bf1-4235-938e-bd28fc229b93\",\n  \"status\": \"REJECTED\",\n  \"reason\": \"CREDIT_FAIL\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Apply for Loan - Rejected (Blacklisted User)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200\", function() {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Response status is REJECTED\", function() {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData.status).to.equal('REJECTED');",
+                  "    pm.expect(jsonData.reason).to.equal('BLACKLISTED');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"user-bad-1\",\n  \"amount\": 1000,\n  \"product\": \"STD\",\n  \"type\": \"UNSECURED\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/loans/apply",
+              "host": ["{{base_url}}"],
+              "path": ["api", "loans", "apply"]
+            },
+            "description": "Pengajuan pinjaman untuk user yang ada di blacklist (user-bad-1). Expected: REJECTED dengan reason BLACKLISTED. Compensation pattern akan dijalankan oleh Saga orchestrator."
+          },
+          "response": [
+            {
+              "name": "Rejected Response (Blacklisted)",
+              "body": "{\n  \"applicationId\": \"b0ee52b4-da1c-4609-b771-b1cdfa822f47\",\n  \"status\": \"REJECTED\",\n  \"reason\": \"BLACKLISTED\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Check Audit Log by Application ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200\", function() {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Response is an array\", function() {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.expect(jsonData).to.be.an('array');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/audit/{{applicationId}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "audit", "{{applicationId}}"]
+            },
+            "description": "Melihat log audit untuk aplikasi tertentu berdasarkan applicationId. Atau bisa juga mengakses file log langsung di audit_logs/<applicationId>.log"
+          },
+          "response": [
+            {
+              "name": "Success Response (Blacklisted Case)",
+              "body": "[{\"applicationId\":\"b0ee52b4-da1c-4609-b771-b1cdfa822f47\",\"eventName\":\"loan.cancelled\",\"payload\":{\"applicationId\":\"b0ee52b4-da1c-4609-b771-b1cdfa822f47\",\"userId\":\"user-bad-1\",\"blacklisted\":true,\"reason\":\"MATCHED_BLACKLIST\",\"checkedAt\":\"2026-05-06T12:39:28.722Z\"},\"recordedAt\":\"2026-05-06T12:39:28.726Z\"}]"
+            },
+            {
+              "name": "Success Response (Credit Fail Case)",
+              "body": "[{\"applicationId\":\"d9584f27-5bf1-4235-938e-bd28fc229b93\",\"eventName\":\"loan.cancelled\",\"payload\":{\"applicationId\":\"d9584f27-5bf1-4235-938e-bd28fc229b93\",\"userId\":\"good-user\",\"score\":437,\"decision\":\"FAIL\",\"checkedAt\":\"2026-05-06T12:39:17.556Z\"},\"recordedAt\":\"2026-05-06T12:39:17.805Z\"}]"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Test Scenarios",
+      "description": "Skenario testing untuk berbagai kasus",
+      "item": [
+        {
+          "name": "Scenario 1: Normal Flow (Approve)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.environment.set('userId', 'good-user-' + Math.random().toString(36).substr(2, 9));",
+                  "pm.environment.set('amount', Math.floor(Math.random() * 5000) + 1000);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"amount\": {{amount}},\n  \"product\": \"STD\",\n  \"type\": \"UNSECURED\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/loans/apply",
+              "host": ["{{base_url}}"],
+              "path": ["api", "loans", "apply"]
+            },
+            "description": "Test normal flow - pengajuan pinjaman yang berhasil (user tidak ada di blacklist). Expected: Loan akan di-approve atau ditolak karena credit check."
+          }
+        },
+        {
+          "name": "Scenario 2: Force Blacklist Fail (Compensation)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"user-bad-1\",\n  \"amount\": 1000,\n  \"product\": \"STD\",\n  \"type\": \"UNSECURED\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/loans/apply",
+              "host": ["{{base_url}}"],
+              "path": ["api", "loans", "apply"]
+            },
+            "description": "Test compensation pattern - pengajuan pinjaman yang ditolak karena user ada dalam daftar blacklist (deterministic). Expected: REJECTED dengan reason BLACKLISTED. Saga orchestrator akan menjalankan compensation pattern."
+          },
+          "response": [
+            {
+              "name": "Expected Response",
+              "body": "{\n  \"applicationId\": \"b0ee52b4-da1c-4609-b771-b1cdfa822f47\",\n  \"status\": \"REJECTED\",\n  \"reason\": \"BLACKLISTED\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Scenario 3: Check Audit Log File",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/audit/b0ee52b4-da1c-4609-b771-b1cdfa822f47",
+              "host": ["{{base_url}}"],
+              "path": ["api", "audit", "b0ee52b4-da1c-4609-b771-b1cdfa822f47"]
+            },
+            "description": "Cek audit log untuk aplikasi yang ditolak karena blacklist. Bisa juga lihat file langsung: cat audit_logs/b0ee52b4-da1c-4609-b771-b1cdfa822f47.log"
+          }
+        }
+      ]
+    }
+  ]
+}

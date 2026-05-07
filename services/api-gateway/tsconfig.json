@@ -3,10 +3,51 @@
     "module": "commonjs",
     "target": "ES2020",
     "outDir": "dist",
-    "rootDir": "src",          // 🔥 WAJIB TAMBAH INI
     "esModuleInterop": true,
     "strict": true,
-    "skipLibCheck": true       // optional (biar tidak ribet type)
+    "skipLibCheck": true,
+    "baseUrl": ".",
+    "rootDirs": [
+      "src",
+      "../../libs/common/src",
+      "../../libs/config/src",
+      "../../libs/kafka/src",
+    ],
+    "types": ["node"],
+    "paths": {
+      "@loan-microservices/common": [
+        "../../libs/common/dist/index",
+        "../../libs/common/src",
+      ],
+      "@loan-microservices/common/*": [
+        "../../libs/common/dist/*",
+        "../../libs/common/src/*",
+      ],
+      "@loan-microservices/config": [
+        "../../libs/config/dist/index",
+        "../../libs/config/src",
+      ],
+      "@loan-microservices/config/*": [
+        "../../libs/config/dist/*",
+        "../../libs/config/src/*",
+      ],
+      "@loan-microservices/kafka": [
+        "../../libs/kafka/dist/index",
+        "../../libs/kafka/src",
+      ],
+      "@loan-microservices/kafka/*": [
+        "../../libs/kafka/dist/*",
+        "../../libs/kafka/src/*",
+      ],
+      "@loan-microservices/logger": [
+        "../../libs/logger/dist/index",
+        "../../libs/logger/src",
+      ],
+      "@loan-microservices/logger/*": [
+        "../../libs/logger/dist/*",
+        "../../libs/logger/src/*",
+      ],
+    },
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*"],
 }

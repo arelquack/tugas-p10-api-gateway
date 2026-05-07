@@ -1,0 +1,20 @@
+{
+  "name": "@loan-microservices/kafka",
+  "version": "1.0.0",
+  "description": "Shared Kafka client library with resilient connection handling",
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "tsc -p ."
+  },
+  "dependencies": {
+    "kafkajs": "^2.2.4",
+    "opossum": "^8.5.0",
+    "uuid": "^9.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/opossum": "^8.1.9",
+    "@types/uuid": "^9.0.0",
+    "typescript": "^5.0.0"
+  }
+}

@@ -1,162 +1,127 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { createKafkaClient }  from '../common/kafka.provider';
-import { v4 as uuid } from 'uuid';
-import type { Producer } from 'kafkajs';
+import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import {
+  KAFKA_TOPICS,
+  type ApplyLoanDto,
+  type BlacklistResult,
+  type CreditResult,
+  type KycResult,
+  type RiskResult,
+} from '@loan-microservices/common';
+import { loadServiceConfig } from '@loan-microservices/config';
+import { createResilientKafkaClient, type ResilientKafkaClient } from '@loan-microservices/kafka';
 
 @Injectable()
-export class LoanSaga {
+export class LoanSaga implements OnModuleInit, OnModuleDestroy {
   private logger = new Logger('LoanSaga');
-  private kafkaBroker = process.env.KAFKA_BROKER || 'kafka:9092';
-  private kafkaProducer!: Producer;
+  private readonly config = loadServiceConfig('loan-core');
+  private kafkaClient!: ResilientKafkaClient;
+  private readonly timeoutMs = 30000; // 30s timeout for all steps
 
-  constructor() {
-    const kafka = createKafkaClient([this.kafkaBroker]);
-    // lazy init producer
-    (async () => {
-      const kp = await import('../common/kafka.provider');
-      this.kafkaProducer = await kp.createProducer(kafka);
-    })().catch(err => this.logger.error(err));
+  async onModuleInit() {
+    this.kafkaClient = createResilientKafkaClient({
+      ...this.config.kafka,
+      clientId: 'loan-core-saga',
+    });
+
+    // Initialize the reply consumer for receiving responses
+    await this.kafkaClient.initReplyConsumer(KAFKA_TOPICS.SAGA_REPLIES);
+    this.logger.log(`LoanSaga initialized with reply consumer on ${KAFKA_TOPICS.SAGA_REPLIES}`);
   }
 
-  private async waitForEvent(topic: string, applicationId: string, timeoutMs = 15000): Promise<any> {
-    const kafka = createKafkaClient([this.kafkaBroker]);
-    const groupId = `saga-waiter-${uuid()}`;
-    const kp = await import('../common/kafka.provider');
-    const consumer = await kp.createConsumer(kafka, groupId);
-    await consumer.subscribe({ topic, fromBeginning: false });
-
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(async () => {
-        try {
-          await consumer.disconnect();
-        } catch {}
-        reject(new Error(`Timeout waiting for ${topic} for ${applicationId}`));
-      }, timeoutMs);
-
-      consumer.run({
-        eachMessage: async ({ message }) => {
-          const key = message.key?.toString();
-          if (key !== applicationId) return;
-          try {
-            const payload = JSON.parse(message.value!.toString());
-            clearTimeout(timer);
-            await consumer.disconnect();
-            resolve(payload);
-          } catch (err) {
-            clearTimeout(timer);
-            await consumer.disconnect();
-            reject(err);
-          }
-        }
-      }).catch(async err => {
-        clearTimeout(timer);
-        try { await consumer.disconnect(); } catch {}
-        reject(err);
-      });
-    });
+  async onModuleDestroy() {
+    await this.kafkaClient?.shutdown();
   }
 
-  async execute(applyLoanDto: any) {
-    const applicationId = applyLoanDto.applicationId || uuid();
-
-    // ensure producer ready (simple retry)
-    let retry = 0;
-    while (!this.kafkaProducer && retry < 20) {
-      await new Promise(r => setTimeout(r, 200));
-      retry++;
-    }
-    if (!this.kafkaProducer) throw new Error('Kafka producer not available');
-
-    // STEP 1: emit loan.requested
-    await this.kafkaProducer.send({
-      topic: 'loan.requested',
-      messages: [{ key: applicationId, value: JSON.stringify({ applicationId, ...applyLoanDto }) }],
-    });
-    this.logger.log(`loan.requested emitted for ${applicationId}`);
+  async execute(applyLoanDto: ApplyLoanDto) {
+    const applicationId = applyLoanDto.applicationId || randomUUID();
+    this.logger.log(`Starting saga for ${applicationId}`);
 
     try {
-      // Wait KYC
-      const kyc = await this.waitForEvent('kyc.completed', applicationId, 20000);
+      // STEP 1: emit loan.requested and wait for KYC reply
+      const kyc = await this.kafkaClient.sendWithReply<KycResult>(
+        KAFKA_TOPICS.LOAN_REQUESTED,
+        { ...applyLoanDto, applicationId },
+        { timeoutMs: this.timeoutMs, applicationId, replyTopic: KAFKA_TOPICS.SAGA_REPLIES }
+      );
       this.logger.log(`KYC result for ${applicationId}: ${kyc.kycStatus}`);
 
       if (kyc.kycStatus !== 'PASSED') {
-        // compensation: cancel
-        await this.kafkaProducer.send({
-          topic: 'loan.cancelled',
-          messages: [{ key: applicationId, value: JSON.stringify({ applicationId, reason: 'KYC_FAILED', cancelledAt: new Date().toISOString() }) }],
-        });
-        await this.kafkaProducer.send({
-          topic: 'audit.logged',
-          messages: [{ key: applicationId, value: JSON.stringify({ applicationId, eventName: 'loan.cancelled', payload: kyc, recordedAt: new Date().toISOString() }) }],
-        });
+        await this.emitCompensation(applicationId, 'KYC_FAILED', kyc);
         return { applicationId, status: 'REJECTED', reason: 'KYC_FAILED' };
       }
 
-      // Wait Credit
-      const credit = await this.waitForEvent('credit.checked', applicationId, 20000);
+      // STEP 2: Wait for Credit reply (credit service will reply after processing kyc.completed)
+      // The KYC service already emitted to kyc.completed with reply-to header
+      const credit = await this.kafkaClient.waitForReply<CreditResult>(
+        applicationId,
+        { timeoutMs: this.timeoutMs }
+      );
       this.logger.log(`Credit result for ${applicationId}: score=${credit.score}`);
 
       if (credit.decision === 'FAIL') {
-        await this.kafkaProducer.send({
-          topic: 'loan.cancelled',
-          messages: [{ key: applicationId, value: JSON.stringify({ applicationId, reason: 'CREDIT_REJECT', cancelledAt: new Date().toISOString() }) }],
-        });
-        await this.kafkaProducer.send({
-          topic: 'audit.logged',
-          messages: [{ key: applicationId, value: JSON.stringify({ applicationId, eventName: 'loan.cancelled', payload: credit, recordedAt: new Date().toISOString() }) }],
-        });
+        await this.emitCompensation(applicationId, 'CREDIT_REJECT', credit);
         return { applicationId, status: 'REJECTED', reason: 'CREDIT_FAIL' };
       }
 
-      // Wait Risk
-      const risk = await this.waitForEvent('risk.checked', applicationId, 20000);
+      // STEP 3: Wait for Risk reply
+      const risk = await this.kafkaClient.waitForReply<RiskResult>(
+        applicationId,
+        { timeoutMs: this.timeoutMs }
+      );
       this.logger.log(`Risk result for ${applicationId}: ${risk.risk}`);
 
-      // Wait Blacklist (this one may result in blacklisted = true)
-      const blacklist = await this.waitForEvent('blacklist.checked', applicationId, 20000);
+      // STEP 4: Wait for Blacklist reply
+      const blacklist = await this.kafkaClient.waitForReply<BlacklistResult>(
+        applicationId,
+        { timeoutMs: this.timeoutMs }
+      );
       this.logger.log(`Blacklist result for ${applicationId}: blacklisted=${blacklist.blacklisted}`);
 
       if (blacklist.blacklisted) {
-        // COMPENSATION: cancel loan, rollback state (simulated), log audit
-        await this.kafkaProducer.send({
-          topic: 'loan.cancelled',
-          messages: [{ key: applicationId, value: JSON.stringify({ applicationId, reason: 'BLACKLISTED', cancelledAt: new Date().toISOString() }) }],
-        });
-        await this.kafkaProducer.send({
-          topic: 'audit.logged',
-          messages: [{ key: applicationId, value: JSON.stringify({ applicationId, eventName: 'compensation.blacklist', payload: blacklist, recordedAt: new Date().toISOString() }) }],
-        });
-        await this.kafkaProducer.send({
-          topic: 'loan.rolledback',
-          messages: [{ key: applicationId, value: JSON.stringify({ applicationId, rolledBackAt: new Date().toISOString() }) }],
-        });
-
+        await this.emitCompensation(applicationId, 'BLACKLISTED', blacklist);
         return { applicationId, status: 'REJECTED', reason: 'BLACKLISTED' };
       }
 
-      // If all passed
-      await this.kafkaProducer.send({
-        topic: 'loan.approved',
+      // If all passed - approve loan
+      const producer = await this.kafkaClient.getProducer();
+      await producer.send({
+        topic: KAFKA_TOPICS.LOAN_APPROVED,
         messages: [{ key: applicationId, value: JSON.stringify({ applicationId, approvedAt: new Date().toISOString() }) }],
       });
-      await this.kafkaProducer.send({
-        topic: 'audit.logged',
-        messages: [{ key: applicationId, value: JSON.stringify({ applicationId, eventName: 'loan.approved', payload: {}, recordedAt: new Date().toISOString() }) }],
-      });
+      await this.emitAudit(applicationId, 'loan.approved', {});
 
+      this.logger.log(`Loan APPROVED for ${applicationId}`);
       return { applicationId, status: 'APPROVED' };
-    } catch (err) {
+    } catch (err: any) {
       this.logger.error(`Saga error for ${applicationId}: ${err.message || err}`);
-      // best-effort compensation
-      await this.kafkaProducer.send({
-        topic: 'loan.cancelled',
-        messages: [{ key: applicationId, value: JSON.stringify({ applicationId, reason: 'SAGA_ERROR', cancelledAt: new Date().toISOString(), error: String(err) }) }],
-      });
-      await this.kafkaProducer.send({
-        topic: 'audit.logged',
-        messages: [{ key: applicationId, value: JSON.stringify({ applicationId, eventName: 'saga.error', payload: String(err), recordedAt: new Date().toISOString() }) }],
-      });
+      await this.emitCompensation(applicationId, 'SAGA_ERROR', String(err));
       return { applicationId, status: 'ERROR', message: String(err) };
+    }
+  }
+
+  private async emitCompensation(applicationId: string, reason: string, payload: any) {
+    try {
+      const producer = await this.kafkaClient.getProducer();
+      await producer.send({
+        topic: KAFKA_TOPICS.LOAN_CANCELLED,
+        messages: [{ key: applicationId, value: JSON.stringify({ applicationId, reason, cancelledAt: new Date().toISOString() }) }],
+      });
+      await this.emitAudit(applicationId, 'loan.cancelled', payload);
+    } catch (err) {
+      this.logger.error(`Failed to emit compensation: ${err}`);
+    }
+  }
+
+  private async emitAudit(applicationId: string, eventName: string, payload: any) {
+    try {
+      const producer = await this.kafkaClient.getProducer();
+      await producer.send({
+        topic: KAFKA_TOPICS.AUDIT_LOGGED,
+        messages: [{ key: applicationId, value: JSON.stringify({ applicationId, eventName, payload, recordedAt: new Date().toISOString() }) }],
+      });
+    } catch (err) {
+      this.logger.error(`Failed to emit audit: ${err}`);
     }
   }
 }
