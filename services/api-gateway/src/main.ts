@@ -2,6 +2,7 @@ import express, { type Request, type Response } from "express";
 import bodyParser from "body-parser";
 import cors from "cors";
 import axios, { type AxiosInstance } from "axios";
+import rateLimit from "express-rate-limit";
 import { SERVICE_NAMES } from "@loan-microservices/common";
 import { StructuredLogger } from "@loan-microservices/logger";
 import { loadGatewayConfig } from "@loan-microservices/config";
@@ -46,6 +47,13 @@ for (const [serviceName, urls] of Object.entries(serviceUrls) as Array<
 const app = express();
 app.use(cors());
 app.use(bodyParser.json());
+
+const apiLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000, // Waktu: 1 menit
+  max: 3, // Maksimal 3 request per IP (sedikit, agar mudah diuji)
+  message: { error: "Too many requests, please try again later." }
+});
+app.use("/api/", apiLimiter);
 
 const log = (message: string, meta?: Record<string, unknown>) => {
   logger.info(message, meta);
